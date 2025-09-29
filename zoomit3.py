@@ -21,35 +21,27 @@ def get_html(url, retries=3, timeout=15):
             time.sleep(1.2)
 
 def slice_latest_section(tech_html: str) -> str:
-    """
-    بخش «آخرین مطالب» را از HTML صفحه tech جدا می‌کند.
-    از متن‌های پایدار فارسی برای مرزبندی استفاده می‌کنیم.
-    """
+    # SLICE THE TITLES BETWEEN "اخرین مطالب" VA "مشاهده مطالب بیشتر"
     start_idx = tech_html.find("آخرین مطالب")
     if start_idx == -1:
-        # برخی روزها عنوان ممکن است کمی متفاوت باشد
-        # یک بکاپ خیلی محافظه‌کار: از ابتدای صفحه
+
         start_idx = 0
-    # پایان را با «مشاهده مطالب بیشتر» محدود می‌کنیم
     end_idx = tech_html.find("مشاهده مطالب بیشتر", start_idx)
     if end_idx == -1:
         end_idx = len(tech_html)
     return tech_html[start_idx:end_idx]
 
 def extract_article_links(latest_html: str, limit=5):
-    """
-    لینک‌های مقاله را به ترتیب نمایش در همان بخش برمی‌گرداند.
-    الگو: آدرس‌هایی که شناسه عددی دارند (۶ رقم یا بیشتر).
-    PR/تبلیغ و ویدئو را حذف می‌کنیم.
-    """
-    # گرفتن hrefها
+    # DELETING ADVERTISE AND VIDEOS
+    # RETURN LINKS 
+    # href 
     hrefs = re.findall(r'href="(https?://www\.zoomit\.ir/[^"]+)"', latest_html)
     cleaned = []
     seen = set()
     for h in hrefs:
         if any(seg in h for seg in ["/pr/", "/video/"]):
             continue
-        # فقط آدرس‌های مقاله که شناسه عددی دارند (مثل 447499-...)
+        # ONLY ADDRESSES WITH NUMBER ID
         if re.search(r'/\d{5,}', h):
             if h not in seen:
                 seen.add(h)
@@ -59,16 +51,11 @@ def extract_article_links(latest_html: str, limit=5):
     return cleaned
 
 def get_article_meta(url: str) -> dict:
-    """
-    عنوان، خلاصه کوتاه و (اگر شد) تاریخ انتشار را می‌خواند.
-    - title: h1 یا og:title
-    - summary: meta[name=description] یا اولین پاراگراف
-    - published: meta[property=article:published_time] اگر وجود داشت
-    """
+    
     html = get_html(url)
     soup = BeautifulSoup(html, "html.parser")
 
-    # عنوان
+    # TITLE
     title = None
     h1 = soup.find("h1")
     if h1:
@@ -78,18 +65,18 @@ def get_article_meta(url: str) -> dict:
         if ogt and ogt.get("content"):
             title = ogt["content"]
 
-    # خلاصه
+    # SUMMARY
     summary = None
     md = soup.find("meta", attrs={"name": "description"})
     if md and md.get("content"):
         summary = md["content"]
     if not summary:
-        # اولین پاراگراف معنی‌دار
+        # FIRST RIGHT PARAGRAPH
         p = soup.find("p")
         if p:
             summary = p.get_text(" ", strip=True)
 
-    # تاریخ انتشار (اختیاری)
+    # PUBLISHED DATE
     published = None
     pub = soup.find("meta", property="article:published_time")
     if pub and pub.get("content"):
@@ -112,14 +99,13 @@ def crawl_zoomit_tech_latest(limit=5):
         try:
             items.append(get_article_meta(link))
         except Exception:
-            # اگر صفحه‌ای خطا داد، رد کن و برو بعدی
+            # IF A PAGE GAVE AN ERROR, COUNTINUE AND GO TO THE NEXT PAGE
             continue
         if len(items) == limit:
             break
 
-    # اگر به هر دلیلی کمتر از limit شد، fallback ساده:
+        # IF THE NUMBER OF ITEMS GOES LESS THAN LIMIT, TRY FALLBACK:
     if len(items) < limit:
-        # تمام لینک‌های موجود در latest_html را ادامه می‌دهیم
         more_links = extract_article_links(latest_html, limit=limit*2)
         for link in more_links:
             if link in [i["link"] for i in items]:
